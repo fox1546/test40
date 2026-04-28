@@ -4,6 +4,7 @@
 #include "framework.h"
 #include "mfc_demo.h"
 #include <vector>
+#include <algorithm>
 
 #define MAX_LOADSTRING 100
 #define ID_TIMER_GAME 1001
@@ -34,9 +35,15 @@ struct Target {
     int dy;
     COLORREF color;
     BOOL active;
+    DWORD createTime;
+    int lifespan;
 };
 
 std::vector<Target> g_targets;
+
+// 游戏状态
+int g_targetsGenerated = 0;      // 已生成的目标数量
+const int MAX_SIMULTANEOUS = 3;  // 同时出现的最大目标数量
 
 // 此代码模块中包含的函数的前向声明:
 ATOM                MyRegisterClass(HINSTANCE hInstance);
@@ -364,6 +371,7 @@ void StartGame(HWND hWnd)
     g_shotsFired = 0;
     g_canShoot = TRUE;
     g_targets.clear();
+    g_targetsGenerated = 0;
     
     RECT rect;
     GetClientRect(hWnd, &rect);
@@ -392,7 +400,7 @@ void UpdateTargets(HWND hWnd)
     RECT rect;
     GetClientRect(hWnd, &rect);
     
-    if ((currentTime - lastSpawnTime) > (DWORD)(g_frequency * 1000))
+    if ((currentTime - lastSpawnTime) > (DWORD)(g_frequency * 1000) && g_targetsGenerated < g_targetCount)
     {
         int activeCount = 0;
         for (const auto& t : g_targets)
@@ -400,7 +408,7 @@ void UpdateTargets(HWND hWnd)
             if (t.active) activeCount++;
         }
         
-        if (activeCount < g_targetCount)
+        if (activeCount < MAX_SIMULTANEOUS)
         {
             Target newTarget;
             newTarget.radius = 20 + rand() % 20;
@@ -410,8 +418,11 @@ void UpdateTargets(HWND hWnd)
             newTarget.dy = (rand() % 2 == 0 ? 1 : -1) * (rand() % g_speed + 1);
             newTarget.color = RGB(rand() % 256, rand() % 256, rand() % 256);
             newTarget.active = TRUE;
+            newTarget.createTime = currentTime;
+            newTarget.lifespan = 5000 + rand() % 5000;
             
             g_targets.push_back(newTarget);
+            g_targetsGenerated++;
         }
         
         lastSpawnTime = currentTime;
@@ -424,18 +435,31 @@ void UpdateTargets(HWND hWnd)
         target.x += target.dx;
         target.y += target.dy;
         
-        if (target.x - target.radius < rect.left || target.x + target.radius > rect.right)
+        if ((currentTime - target.createTime) > (DWORD)target.lifespan)
         {
-            target.dx = -target.dx;
-            target.x = max(target.radius, min(rect.right - target.radius, target.x));
+            if (target.dx > 0)
+                target.x += g_speed * 2;
+            else
+                target.x -= g_speed * 2;
+                
+            if (target.dy > 0)
+                target.y += g_speed * 2;
+            else
+                target.y -= g_speed * 2;
         }
         
-        if (target.y - target.radius < rect.top || target.y + target.radius > rect.bottom)
+        if (target.x + target.radius < rect.left || target.x - target.radius > rect.right ||
+            target.y + target.radius < rect.top || target.y - target.radius > rect.bottom)
         {
-            target.dy = -target.dy;
-            target.y = max(target.radius, min(rect.bottom - target.radius, target.y));
+            target.active = FALSE;
         }
     }
+    
+    g_targets.erase(
+        std::remove_if(g_targets.begin(), g_targets.end(), 
+            [](const Target& t) { return !t.active; }),
+        g_targets.end()
+    );
 }
 
 void DrawTargets(HDC hdc, HWND hWnd)
