@@ -44,6 +44,7 @@ std::vector<Target> g_targets;
 // 游戏状态
 int g_targetsGenerated = 0;      // 已生成的目标数量
 const int MAX_SIMULTANEOUS = 3;  // 同时出现的最大目标数量
+BOOL g_gameEndedShown = FALSE;   // 是否已显示游戏结束提示
 
 // 此代码模块中包含的函数的前向声明:
 ATOM                MyRegisterClass(HINSTANCE hInstance);
@@ -366,6 +367,7 @@ INT_PTR CALLBACK Settings(HWND hDlg, UINT message, WPARAM wParam, LPARAM lParam)
 void StartGame(HWND hWnd)
 {
     g_gameRunning = TRUE;
+    g_gameEndedShown = FALSE;
     g_score = 0;
     g_misses = 0;
     g_shotsFired = 0;
@@ -383,11 +385,32 @@ void StartGame(HWND hWnd)
     InvalidateRect(hWnd, NULL, TRUE);
 }
 
+void ShowGameStats(HWND hWnd)
+{
+    if (g_gameEndedShown) return;
+    g_gameEndedShown = TRUE;
+    
+    WCHAR buffer[512];
+    float accuracy = (g_shotsFired > 0) ? (float)g_score / g_shotsFired * 100.0f : 0.0f;
+    
+    swprintf_s(buffer, L"游戏结束!\r\n\r\n"
+                L"目标总数: %d\r\n"
+                L"命中目标: %d\r\n"
+                L"未命中次数: %d\r\n"
+                L"射击次数: %d\r\n"
+                L"命中率: %.1f%%",
+                g_targetCount, g_score, g_misses, g_shotsFired, accuracy);
+    
+    MessageBoxW(hWnd, buffer, L"游戏统计", MB_OK | MB_ICONINFORMATION);
+}
+
 void StopGame(HWND hWnd)
 {
     g_gameRunning = FALSE;
     KillTimer(hWnd, ID_TIMER_GAME);
     g_targets.clear();
+    
+    ShowGameStats(hWnd);
     
     InvalidateRect(hWnd, NULL, TRUE);
 }
@@ -460,6 +483,11 @@ void UpdateTargets(HWND hWnd)
             [](const Target& t) { return !t.active; }),
         g_targets.end()
     );
+    
+    if (g_targetsGenerated >= g_targetCount && g_targets.empty() && !g_gameEndedShown)
+    {
+        StopGame(hWnd);
+    }
 }
 
 void DrawTargets(HDC hdc, HWND hWnd)
